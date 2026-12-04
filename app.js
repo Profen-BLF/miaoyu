@@ -69,7 +69,19 @@ function nextSlot() { const used = new Set(Store.catList().map(c => c.slot)); fo
 
 /* ---------- state ---------- */
 const S = {tab: 'listen', cur: null, fbOpen: false, fbDraft: null, delAsk: null, busy: false, audio: new Map(), ctx: null, rec: null, installEvt: null};
-const camHints = [];   // behaviours reported by a future camera module: {beh, cat, at}
+const camHints = [];   // what the camera saw: {beh, place, name, cat, at}
+/* 摄像头版的行为 key → [显示名, 地点 key, 行为 key] */
+const CAM_KEYS = {eat: ['在吃饭', 'kitchen', null], drink: ['在喝水', 'kitchen', null], litter: ['在猫砂盆', 'litter', null], scratch: ['在磨爪', null, null],
+  sleep: ['在睡觉', 'bed', null], rest: ['趴着休息', 'bed', null], groom: ['在舔毛', null, null], walk: ['走来走去', null, null], play: ['在玩', null, 'play'], fight: ['在打闹', null, 'ears']};
+function camHint(key, cat, camFirst) {
+  let h = null;
+  const fromCam = () => { const c = CAM_KEYS[key]; return c ? {name: c[0], place: c[1], beh: c[2]} : null; };
+  const fromOurs = () => BEH_N[key] ? {name: BEH_N[key], place: null, beh: key} : null;
+  h = camFirst ? fromCam() || fromOurs() : fromOurs() || fromCam();
+  if (!h) return false;
+  camHints.push({...h, cat: cat && Store.cats.has(cat) ? cat : null, at: Date.now()}); camHints.splice(0, Math.max(0, camHints.length - 20));
+  return true;
+}
 const listeners = [];
 
 function getCtx() { if (!S.ctx) { const AC = window.AudioContext || window.webkitAudioContext; S.ctx = new AC(); } return S.ctx; }
@@ -222,7 +234,12 @@ async function runClip(x, meta) {
   busy('');
   const now = new Date(), recent = camHints.filter(h => Date.now() - h.at < 3 * 60000);
   const scene = meta.scene ? clone(meta.scene) : {time: hhmm(now), place: null, beh: []};
-  if (recent.length) { scene.cam = [...new Set(recent.map(h => h.beh))]; scene.beh = [...new Set([...scene.beh, ...scene.cam])]; const hc = recent.find(h => h.cat && Store.cats.has(h.cat)); if (hc) scene.cat = hc.cat; }
+  if (recent.length) {
+    scene.cam = [...new Set(recent.map(h => h.name))];
+    scene.beh = [...new Set([...scene.beh, ...recent.map(h => h.beh).filter(Boolean)])];
+    const hp = recent.filter(h => h.place).pop(); if (hp && !scene.place) scene.place = hp.place;
+    const hc = recent.filter(h => h.cat && Store.cats.has(h.cat)).pop(); if (hc) scene.cat = hc.cat;
+  }
   const log = {id: newId('l'), at: Date.now(), src: meta.src, demo: meta.demo || null, scene, ev: A.events.map(evC), ivec: A.ivec, yam: A.yam || null, yamOff: yamOff || null};
   if (A.yemb) { const pk = packEmb(A.yemb); log.yemb = {s: pk.s, q: b64e(pk.q)}; EMBC.set(log.id, A.yemb); }
   compute(log); log.say = templateSay(log);
@@ -348,7 +365,7 @@ function renderResult() {
   h += '<div class="more"><p class="sub">补充一下当时的情况，猜得更准（可以不填）</p>';
   h += '<p class="hint" style="margin:0 0 6px">它在哪儿？</p><div class="chips">' + QPLACE.map(([k, n]) => '<button class="chip" data-act="sc-place" data-v="' + k + '" aria-pressed="' + (log.scene.place === k) + '">' + n + '</button>').join('') + '</div>';
   h += '<p class="hint" style="margin:0 0 6px">它在做什么？</p><div class="chips">' + QBEH.map(([k, n]) => '<button class="chip" data-act="sc-beh" data-v="' + k + '" aria-pressed="' + (log.scene.beh || []).includes(k) + '">' + n + '</button>').join('') + '</div>';
-  if (log.scene.cam && log.scene.cam.length) h += '<p class="hint">摄像头看到：' + log.scene.cam.map(b => BEH_N[b]).join('、') + '</p>';
+  if (log.scene.cam && log.scene.cam.length) h += '<p class="hint">摄像头看到：' + log.scene.cam.map(b => BEH_N[b] || b).join('、') + '</p>';
   h += '</div>';
   h += '<button class="btn pri wide" data-act="listen" style="margin-top:6px">再听一次</button>';
   h += '<p class="hint" style="margin-top:10px">这是根据叫声和当时情况做的推测，不是真正的翻译。</p>';
@@ -496,7 +513,7 @@ window.miaoyu = {
   behaviours: BEHAV.map(([k, n]) => ({key: k, name: n})),
   cats: () => Store.catList().map(c => ({id: c.id, name: c.name})),
   /** 摄像头看到的行为（behaviours 里的 key），3 分钟内的会自动当作下一次听叫声的“当时情况” */
-  reportBehavior(beh, catId) { if (BEH_N[beh]) { camHints.push({beh, cat: catId || null, at: Date.now()}); camHints.splice(0, Math.max(0, camHints.length - 20)); } },
+  reportBehavior(beh, catId) { return camHint(beh, catId, false); },
   /** 每次听完都会把结果交给 fn */
   onResult(fn) { if (typeof fn === 'function') listeners.push(fn); },
   lastResult: () => S.cur ? publicResult(S.cur) : null,
@@ -504,6 +521,15 @@ window.miaoyu = {
   lastAudioEvent: () => S.cur ? audioEvent(S.cur) : null,
   mount: () => document.getElementById('cameraMount'),
 };
+
+/* 摄像头页面（打开本页的窗口或外层 iframe）发来的行为：{type:'cat-behavior-event', behavior, catId, catName} */
+window.addEventListener('message', e => {
+  if (!e.source || e.source === window || (e.source !== window.opener && e.source !== window.parent)) return;
+  const d = e.data; if (!d || d.type !== 'cat-behavior-event' || typeof d.behavior !== 'string') return;
+  let cat = d.catId && Store.cats.has(d.catId) ? d.catId : null;
+  if (!cat && d.catName) { const c = Store.catList().find(x => x.name === String(d.catName).trim()); if (c) cat = c.id; }
+  camHint(d.behavior, cat, true);
+});
 
 function renderAll() { renderResult(); renderHistory(); renderCats(); renderDemos(); }
 

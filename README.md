@@ -33,7 +33,15 @@
  "intent": "讨食", "emotion": "着急", "confidence": 0.62, "notCat": false, "at": 1796400000000}
 ```
 
-`catName` 认不出是哪只猫时为 `null`；`miaoyu.lastAudioEvent()` 可随时取最近一条。Frigate 部署版（cat-insights 插件）要 POST 到 `http://<主机>:8099/api/audio-event`，网页在 HTTPS 下不能直接访问局域网 HTTP 地址，所以那一路要等摄像头页面接进来后由它转发。
+`catName` 认不出是哪只猫时为 `null`；`miaoyu.lastAudioEvent()` 可随时取最近一条。网页在 HTTPS 下不能直接访问局域网的 Frigate 插件（`http://<主机>:8099/api/audio-event`），所以要从插件面板的“打开猫语识别”链接打开本页，面板收到结果后再转发给插件。
+
+反过来，打开本页的摄像头页面（`window.open` 或 `target="_blank" rel="opener"`）或外层 iframe 可以用 `postMessage` 发来看到的行为：
+
+```json
+{"type": "cat-behavior-event", "behavior": "eat", "catId": null, "catName": "团子"}
+```
+
+`behavior` 直接用摄像头版的 key：eat/drink（饭盆旁）、litter（猫砂盆旁）、sleep/rest（床上沙发）、play（刚玩过）、fight（炸毛）、scratch/groom/walk（只显示不影响推测）；也接受本页 `miaoyu.behaviours` 的 key。`catName` 按名字对应到“我的猫”。3 分钟内收到的行为会当作下一次听叫声的“当时情况”。只接受打开本页的窗口或外层页面发来的消息。
 
 ## 示例录音出处
 
