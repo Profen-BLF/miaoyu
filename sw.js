@@ -1,5 +1,5 @@
 /* 喵语 service worker: keeps the app and the sound model on the phone so it opens without network. */
-const V = 'miaoyu-v1';
+const V = 'miaoyu-v2';
 const SHELL = ['./', 'index.html', 'app.js', 'core.js', 'yamnet.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 const BIG = ['yamnet.bin', 'demo/4-149940-B.wav', 'demo/5-214759-A.wav', 'demo/3-146972-A.wav'];
 self.addEventListener('install', e => {

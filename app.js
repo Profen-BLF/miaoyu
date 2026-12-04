@@ -85,18 +85,21 @@ function busy(t) { const b = $('#busy'); $('#busyText').textContent = t || ''; b
 
 /* ---------- the sound model (downloaded once, then kept by the app) ---------- */
 let yamP = null, yamPct = 0;
+const MODEL_BYTES = 3885292;
 function modelState() {
   const el = $('#modelState'); if (!el) return;
   el.textContent = {idle: '', loading: 'AI 声音模型下载中' + (yamPct ? ' ' + yamPct + '%' : '') + '（约 4 MB，只下载一次）', ready: 'AI 声音模型已就绪，录音只在这台手机里分析。', failed: 'AI 声音模型没下载成功，先用简单的方法分析。连上网络后重新打开就好。'}[YAM.state] || '';
 }
 async function fetchModel() {
   const r = await fetch('yamnet.bin'); if (!r.ok) throw new Error('http ' + r.status);
-  const total = +r.headers.get('content-length') || 0;
+  // GitHub Pages gzips the file, so content-length is the compressed size: count progress against the real size.
+  const total = r.headers.get('content-encoding') ? MODEL_BYTES : (+r.headers.get('content-length') || MODEL_BYTES);
   let ab;
-  if (r.body && r.body.getReader && total) {
-    const rd = r.body.getReader(), buf = new Uint8Array(total); let got = 0;
-    for (;;) { const {done, value} = await rd.read(); if (done) break; if (got + value.length > buf.length) throw new Error('size'); buf.set(value, got); got += value.length; const p = Math.floor(got / total * 100); if (p !== yamPct) { yamPct = p; modelState(); } }
-    ab = buf.buffer.slice(0, got);
+  if (r.body && r.body.getReader) {
+    const rd = r.body.getReader(), parts = []; let got = 0;
+    for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; const p = Math.min(99, Math.floor(got / total * 100)); if (p !== yamPct) { yamPct = p; modelState(); } }
+    const buf = new Uint8Array(got); let o = 0; for (const v of parts) { buf.set(v, o); o += v.length; }
+    ab = buf.buffer;
   } else ab = await r.arrayBuffer();
   const v = new DataView(ab), magic = String.fromCharCode(v.getUint8(0), v.getUint8(1), v.getUint8(2), v.getUint8(3));
   if (magic !== 'MYN1') throw new Error('format');
