@@ -9,7 +9,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const pad2 = n => String(n).padStart(2, '0');
 const hhmm = d => pad2(d.getHours()) + ':' + pad2(d.getMinutes());
 const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+const frame = () => new Promise(r => { let done = false; const go = () => { if (!done) { done = true; setTimeout(r, 0); } }; requestAnimationFrame(go); setTimeout(go, 150); });
 const clone = o => JSON.parse(JSON.stringify(o));
 const b64e = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -232,6 +232,22 @@ async function runClip(x, meta) {
   go('listen'); renderResult(); renderHistory();
   setTimeout(() => { const r = $('#result'); if (r && r.scrollIntoView) r.scrollIntoView({behavior: 'smooth', block: 'start'}); }, 60);
   listeners.forEach(fn => { try { fn(publicResult(log)); } catch (e) {} });
+  sendToCamera(log);
+}
+/* 摄像头版接口：同页有 window.CatVision 就直接交给它，否则用 postMessage 发给外层/打开本页的页面 */
+const EMO = {food: '着急', attention: '期待', content: '放松', annoyed: '不安', distress: '难受', mating: '躁动'};
+function audioEvent(l) {
+  const cnt = {}; (l.ev || []).forEach(e => { cnt[e.type] = (cnt[e.type] || 0) + 1; });
+  const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+  return {type: 'cat-audio-event', source: 'cat-voice', catName: (catById(l.cat) || {}).name || null, label: top ? TYPES[top[0]] : '叫声',
+    intent: INAME[l.top], emotion: EMO[l.top] || null, confidence: +Math.max(...l.p).toFixed(2), notCat: !!notCat(l), at: l.at};
+}
+function sendToCamera(l) {
+  if (l.src === 'demo') return;
+  const ev = audioEvent(l);
+  try { if (window.CatVision && typeof window.CatVision.pushAudioEvent === 'function') { window.CatVision.pushAudioEvent(ev); return; } } catch (e) {}
+  try { if (window.parent && window.parent !== window) window.parent.postMessage(ev, '*'); } catch (e) {}
+  try { if (window.opener) window.opener.postMessage(ev, '*'); } catch (e) {}
 }
 function examplesFor(catId, skipId) {
   return Store.logs.filter(l => l.fb && l.fb.intent && l.id !== skipId && l.ivec).map(l => ({v: l.ivec, e: embOf(l), k: l.fb.intent, w: catId && (l.fb.cat || l.cat) === catId ? 1 : 0.4}));
@@ -484,6 +500,8 @@ window.miaoyu = {
   /** 每次听完都会把结果交给 fn */
   onResult(fn) { if (typeof fn === 'function') listeners.push(fn); },
   lastResult: () => S.cur ? publicResult(S.cur) : null,
+  /** 摄像头版要的格式：{type:'cat-audio-event', catName, label, intent, emotion, confidence, source} */
+  lastAudioEvent: () => S.cur ? audioEvent(S.cur) : null,
   mount: () => document.getElementById('cameraMount'),
 };
 

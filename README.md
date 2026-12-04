@@ -26,6 +26,15 @@
 - `miaoyu.onResult(fn)`：每次听完把结果交给 `fn`。
 - `miaoyu.cats()`、`miaoyu.lastResult()`、`miaoyu.mount()`。
 
+每次听完（示例录音除外），会自动把结果按摄像头版约定的格式发出去：同一页面里有 `window.CatVision.pushAudioEvent` 就直接调用它，否则用 `postMessage` 发给外层页面或打开本页的页面。格式：
+
+```json
+{"type": "cat-audio-event", "source": "cat-voice", "catName": "团子", "label": "喵叫",
+ "intent": "讨食", "emotion": "着急", "confidence": 0.62, "notCat": false, "at": 1796400000000}
+```
+
+`catName` 认不出是哪只猫时为 `null`；`miaoyu.lastAudioEvent()` 可随时取最近一条。Frigate 部署版（cat-insights 插件）要 POST 到 `http://<主机>:8099/api/audio-event`，网页在 HTTPS 下不能直接访问局域网 HTTP 地址，所以那一路要等摄像头页面接进来后由它转发。
+
 ## 示例录音出处
 
 都来自 Freesound，原作者以 CC0 公开，片段由 [ESC-50](https://github.com/karolpiczak/ESC-50) 剪辑：
