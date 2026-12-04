@@ -497,6 +497,6 @@ renderAll();
 if (!Store.ok) toast('这个浏览器不让保存记录，关掉页面记录就没了', 7000);
 $('#installCard').hidden = standalone();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => r.update && r.update()).catch(() => {});
 setTimeout(loadYam, 400);
 })();
